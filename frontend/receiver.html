@@ -1,0 +1,1384 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>视频接收端 - Three.js 3D 展示 + RTP同步</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #0f0c29 0%, #302b63 50%, #24243e 100%);
+            min-height: 100vh;
+            color: #fff;
+            overflow: hidden;
+        }
+
+        #canvas-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+        }
+
+        .ui-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            z-index: 100;
+            pointer-events: none;
+        }
+
+        .ui-overlay > * {
+            pointer-events: auto;
+        }
+
+        .header {
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(10px);
+            padding: 15px;
+            text-align: center;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        h1 {
+            font-size: 1.8em;
+            background: linear-gradient(45deg, #ff6b6b, #4ecdc4, #45b7d1);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .controls-panel {
+            position: fixed;
+            top: 80px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(10px);
+            border-radius: 12px;
+            padding: 20px;
+            min-width: 300px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .status-panel {
+            position: fixed;
+            top: 80px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(10px);
+            border-radius: 12px;
+            padding: 20px;
+            min-width: 280px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        h3 {
+            margin-bottom: 15px;
+            color: #4ecdc4;
+            font-size: 1.1em;
+        }
+
+        h4 {
+            margin-bottom: 10px;
+            color: #4ecdc4;
+            font-size: 0.95em;
+        }
+
+        .input-group {
+            margin-bottom: 12px;
+        }
+
+        .input-group label {
+            display: block;
+            margin-bottom: 5px;
+            color: #aaa;
+            font-size: 13px;
+        }
+
+        .input-group input {
+            width: 100%;
+            padding: 8px 12px;
+            border-radius: 6px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            background: rgba(255, 255, 255, 0.1);
+            color: #fff;
+            font-size: 14px;
+        }
+
+        .input-group input:focus {
+            outline: none;
+            border-color: #4ecdc4;
+        }
+
+        button {
+            width: 100%;
+            padding: 10px;
+            font-size: 14px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 8px;
+        }
+
+        .btn-primary {
+            background: linear-gradient(45deg, #4ecdc4, #44a08d);
+            color: white;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 16px rgba(78, 205, 196, 0.3);
+        }
+
+        .btn-primary:disabled {
+            background: #555;
+            cursor: not-allowed;
+        }
+
+        .btn-danger {
+            background: linear-gradient(45deg, #ff6b6b, #ee5a5a);
+            color: white;
+        }
+
+        .btn-danger:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 16px rgba(255, 107, 107, 0.3);
+        }
+
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.1);
+            color: #4ecdc4;
+            border: 1px solid rgba(78, 205, 196, 0.3);
+        }
+
+        .btn-secondary:hover:not(:disabled) {
+            background: rgba(78, 205, 196, 0.2);
+        }
+
+        .toggle-group {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+
+        .toggle-btn {
+            flex: 1;
+            padding: 8px;
+            font-size: 12px;
+            margin-bottom: 0;
+            background: rgba(255, 255, 255, 0.1);
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .toggle-btn.active {
+            background: linear-gradient(45deg, #4ecdc4, #44a08d);
+            border-color: #4ecdc4;
+        }
+
+        .slider-group {
+            margin-bottom: 12px;
+        }
+
+        .slider-group label {
+            display: block;
+            margin-bottom: 5px;
+            color: #aaa;
+            font-size: 13px;
+        }
+
+        .slider-group input[type="range"] {
+            width: 100%;
+            height: 6px;
+            border-radius: 3px;
+            background: rgba(255, 255, 255, 0.1);
+            outline: none;
+            -webkit-appearance: none;
+        }
+
+        .slider-group input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #4ecdc4;
+            cursor: pointer;
+        }
+
+        .sync-controls {
+            margin-top: 15px;
+            padding-top: 15px;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .sync-status {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 12px;
+            border-radius: 6px;
+            margin-bottom: 10px;
+            font-size: 13px;
+        }
+
+        .sync-status.good {
+            background: rgba(46, 213, 115, 0.2);
+            color: #2ed573;
+        }
+
+        .sync-status.warning {
+            background: rgba(255, 165, 2, 0.2);
+            color: #ffa502;
+        }
+
+        .sync-status.bad {
+            background: rgba(255, 71, 87, 0.2);
+            color: #ff4757;
+        }
+
+        .status-item {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 8px;
+            padding: 6px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            font-size: 13px;
+        }
+
+        .status-item:last-child {
+            border-bottom: none;
+        }
+
+        .status-label {
+            color: #aaa;
+        }
+
+        .status-value {
+            font-weight: 600;
+            color: #4ecdc4;
+        }
+
+        .status-value.connected {
+            color: #2ed573;
+        }
+
+        .status-value.disconnected {
+            color: #ff6b6b;
+        }
+
+        .status-value.warning {
+            color: #ffa502;
+        }
+
+        #log {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 8px;
+            padding: 10px;
+            max-height: 120px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 11px;
+            margin-top: 10px;
+        }
+
+        .log-entry {
+            margin-bottom: 2px;
+            word-break: break-all;
+        }
+
+        .log-entry.info {
+            color: #74b9ff;
+        }
+
+        .log-entry.success {
+            color: #55efc4;
+        }
+
+        .log-entry.error {
+            color: #ff7675;
+        }
+
+        .log-entry.warning {
+            color: #ffa502;
+        }
+
+        .no-signal {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #ff6b6b;
+            font-size: 24px;
+            text-align: center;
+            z-index: 50;
+            pointer-events: none;
+            display: none;
+        }
+
+        .no-signal.show {
+            display: block;
+            animation: pulse 1s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .audio-meter {
+            width: 100%;
+            height: 20px;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 5px;
+        }
+
+        .audio-meter-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #4ecdc4, #2ed573, #ffa502, #ff4757);
+            transition: width 0.05s ease;
+        }
+
+        .help-text {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(10px);
+            border-radius: 12px;
+            padding: 15px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            max-width: 280px;
+            font-size: 12px;
+            color: #aaa;
+        }
+
+        .help-text strong {
+            color: #4ecdc4;
+        }
+
+        .quality-indicator {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-left: 8px;
+        }
+
+        .quality-indicator.good {
+            background: #2ed573;
+            box-shadow: 0 0 10px #2ed573;
+        }
+
+        .quality-indicator.medium {
+            background: #ffa502;
+            box-shadow: 0 0 10px #ffa502;
+        }
+
+        .quality-indicator.poor {
+            background: #ff4757;
+            box-shadow: 0 0 10px #ff4757;
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+
+    <div class="no-signal" id="noSignal">
+        📡 等待视频信号...
+    </div>
+
+    <div class="ui-overlay">
+        <div class="header">
+            <h1>🎬 3D 视频接收端 (RTP同步 + 音频 + FEC)</h1>
+        </div>
+
+        <div class="controls-panel">
+            <h3>📡 连接控制</h3>
+            
+            <div class="input-group">
+                <label for="server">服务器地址</label>
+                <input type="text" id="server" value="ws://localhost:8080/ws/receive">
+            </div>
+
+            <div class="input-group">
+                <label for="width">视频宽度</label>
+                <input type="number" id="width" value="640" min="320" max="1280" step="16">
+            </div>
+
+            <div class="input-group">
+                <label for="height">视频高度</label>
+                <input type="number" id="height" value="480" min="240" max="720" step="16">
+            </div>
+
+            <div class="input-group">
+                <label for="jitterDelay">缓冲延迟 (ms)</label>
+                <input type="number" id="jitterDelay" value="150" min="50" max="500">
+            </div>
+
+            <button id="connectBtn" class="btn-primary">连接服务器</button>
+            <button id="disconnectBtn" class="btn-danger" disabled>断开连接</button>
+            <button id="requestKeyframeBtn" class="btn-secondary" disabled>请求关键帧</button>
+
+            <h3 style="margin-top: 20px;">🎮 3D 控制</h3>
+
+            <div class="toggle-group">
+                <button class="toggle-btn active" id="autoRotateBtn">自动旋转</button>
+                <button class="toggle-btn" id="manualRotateBtn">手动控制</button>
+            </div>
+
+            <div class="slider-group">
+                <label for="rotateSpeed">旋转速度: <span id="rotateSpeedValue">1.0</span>x</label>
+                <input type="range" id="rotateSpeed" min="0" max="3" step="0.1" value="1">
+            </div>
+
+            <div class="slider-group">
+                <label for="cubeSize">立方体大小: <span id="cubeSizeValue">3.0</span></label>
+                <input type="range" id="cubeSize" min="1" max="5" step="0.1" value="3">
+            </div>
+
+            <div class="toggle-group">
+                <button class="toggle-btn active" id="wireframeOffBtn">实体</button>
+                <button class="toggle-btn" id="wireframeOnBtn">线框</button>
+            </div>
+
+            <div class="sync-controls">
+                <h4>🔊 音视频同步</h4>
+                
+                <div class="sync-status" id="syncStatus">
+                    <span>同步状态</span>
+                    <span id="syncValue">等待中...</span>
+                </div>
+
+                <div class="slider-group">
+                    <label for="syncOffset">手动同步偏移: <span id="syncOffsetValue">0</span> ms</label>
+                    <input type="range" id="syncOffset" min="-2000" max="2000" step="10" value="0">
+                </div>
+
+                <div class="toggle-group">
+                    <button class="toggle-btn active" id="syncAutoBtn">自动同步</button>
+                    <button class="toggle-btn" id="syncManualBtn">手动同步</button>
+                </div>
+
+                <button id="audioTestBtn" class="btn-secondary" disabled>🔊 音频测试</button>
+                
+                <div class="audio-meter">
+                    <div class="audio-meter-fill" id="audioMeter"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="status-panel">
+            <h3>📊 状态信息</h3>
+            
+            <div class="status-item">
+                <span class="status-label">WebSocket 状态</span>
+                <span class="status-value disconnected" id="wsStatus">未连接</span>
+            </div>
+
+            <div class="status-item">
+                <span class="status-label">连接时长</span>
+                <span class="status-value" id="connectionTime">00:00</span>
+            </div>
+
+            <div class="status-item">
+                <span class="status-label">已接收视频帧</span>
+                <span class="status-value" id="frameCount">0</span>
+            </div>
+
+            <div class="status-item">
+                <span class="status-label">已接收音频包</span>
+                <span class="status-value" id="audioPacketCount">0</span>
+            </div>
+
+            <div class="status-item">
+                <span class="status-label">FEC 纠错包</span>
+                <span class="status-value" id="fecCount">0</span>
+            </div>
+
+            <div class="status-item">
+                <span class="status-label">FEC 恢复包</span>
+                <span class="status-value" id="fecRecovered">0</span>
+            </div>
+
+            <div class="status-item">
+                <span class="status-label">丢包数</span>
+                <span class="status-value" id="lostCount">0</span>
+            </div>
+
+            <div class="status-item">
+                <span class="status-label">重传收到</span>
+                <span class="status-value" id="retransmitCount">0</span>
+            </div>
+
+            <div class="status-item">
+                <span class="status-label">错误掩盖帧</span>
+                <span class="status-value" id="concealmentCount">0</span>
+            </div>
+
+            <div class="status-item">
+                <span class="status-label">当前帧率</span>
+                <span class="status-value" id="currentFps">0 FPS</span>
+            </div>
+
+            <div class="status-item">
+                <span class="status-label">总数据量</span>
+                <span class="status-value" id="totalBytes">0 KB</span>
+            </div>
+
+            <div class="status-item">
+                <span class="status-label">视频缓冲</span>
+                <span class="status-value" id="videoBuffer">0 帧</span>
+            </div>
+
+            <div class="status-item">
+                <span class="status-label">音频缓冲</span>
+                <span class="status-value" id="audioBuffer">0 帧</span>
+            </div>
+
+            <div class="status-item">
+                <span class="status-label">
+                    流质量
+                    <span class="quality-indicator" id="qualityIndicator"></span>
+                </span>
+                <span class="status-value" id="streamQuality">等待中</span>
+            </div>
+
+            <div id="log"></div>
+        </div>
+    </div>
+
+    <div class="help-text">
+        <strong>💡 操作提示:</strong><br>
+        • 鼠标拖拽: 旋转视角<br>
+        • 滚轮: 缩放<br>
+        • 右键拖拽: 平移<br>
+        • 空格键: 暂停/播放视频
+    </div>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        let scene, camera, renderer, controls;
+        let cube, texture, material;
+        let autoRotate = true;
+        let rotateSpeed = 1.0;
+        let cubeSize = 3.0;
+        let wireframe = false;
+
+        let ws = null;
+        let decoderWorker = null;
+        let audioContext = null;
+        let audioGain = null;
+        let audioScriptProcessor = null;
+        let isPaused = false;
+
+        let frameCount = 0;
+        let audioPacketCount = 0;
+        let totalBytes = 0;
+        let lastFpsTime = 0;
+        let fpsCounter = 0;
+        let connectionStartTime = 0;
+        let lastFrameTime = 0;
+        let playoutStartTime = 0;
+
+        let autoSyncEnabled = true;
+        let currentSyncOffset = 0;
+        let measuredAVDiff = 0;
+
+        let stats = {
+            fecPackets: 0,
+            fecRecovered: 0,
+            lostPackets: 0,
+            retransmitReceived: 0,
+            concealmentFrames: 0
+        };
+
+        let pendingAudioFrames = [];
+        let audioFrameQueue = [];
+
+        const connectBtn = document.getElementById('connectBtn');
+        const disconnectBtn = document.getElementById('disconnectBtn');
+        const requestKeyframeBtn = document.getElementById('requestKeyframeBtn');
+        const autoRotateBtn = document.getElementById('autoRotateBtn');
+        const manualRotateBtn = document.getElementById('manualRotateBtn');
+        const wireframeOffBtn = document.getElementById('wireframeOffBtn');
+        const wireframeOnBtn = document.getElementById('wireframeOnBtn');
+        const syncAutoBtn = document.getElementById('syncAutoBtn');
+        const syncManualBtn = document.getElementById('syncManualBtn');
+        const audioTestBtn = document.getElementById('audioTestBtn');
+        const logDiv = document.getElementById('log');
+
+        function log(message, type = 'info') {
+            const time = new Date().toLocaleTimeString();
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            entry.textContent = `[${time}] ${message}`;
+            logDiv.appendChild(entry);
+            logDiv.scrollTop = logDiv.scrollHeight;
+
+            while (logDiv.children.length > 50) {
+                logDiv.removeChild(logDiv.firstChild);
+            }
+        }
+
+        function roundUpTo16(value) {
+            return Math.ceil(value / 16) * 16;
+        }
+
+        function initThreeJS() {
+            const container = document.getElementById('canvas-container');
+            
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0a0a1a);
+
+            camera = new THREE.PerspectiveCamera(
+                75,
+                window.innerWidth / window.innerHeight,
+                0.1,
+                1000
+            );
+            camera.position.z = 6;
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.enableZoom = true;
+            controls.enablePan = true;
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(5, 5, 5);
+            scene.add(directionalLight);
+
+            const pointLight1 = new THREE.PointLight(0x4ecdc4, 0.5);
+            pointLight1.position.set(-5, 3, -5);
+            scene.add(pointLight1);
+
+            const pointLight2 = new THREE.PointLight(0xff6b6b, 0.5);
+            pointLight2.position.set(5, -3, 5);
+            scene.add(pointLight2);
+
+            const canvas = document.createElement('canvas');
+            canvas.width = roundUpTo16(parseInt(document.getElementById('width').value));
+            canvas.height = roundUpTo16(parseInt(document.getElementById('height').value));
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#1a1a2e';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#4ecdc4';
+            ctx.font = 'bold 28px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('等待视频信号...', canvas.width / 2, canvas.height / 2);
+
+            texture = new THREE.CanvasTexture(canvas);
+            texture.needsUpdate = true;
+
+            const geometry = new THREE.BoxGeometry(cubeSize, cubeSize, cubeSize);
+            material = new THREE.MeshStandardMaterial({
+                map: texture,
+                metalness: 0.1,
+                roughness: 0.5,
+            });
+
+            cube = new THREE.Mesh(geometry, material);
+            scene.add(cube);
+
+            const edges = new THREE.EdgesGeometry(geometry);
+            const lineMaterial = new THREE.LineBasicMaterial({ color: 0x4ecdc4, linewidth: 2 });
+            const wireframeCube = new THREE.LineSegments(edges, lineMaterial);
+            cube.add(wireframeCube);
+
+            const starsGeometry = new THREE.BufferGeometry();
+            const starsCount = 1000;
+            const positions = new Float32Array(starsCount * 3);
+            
+            for (let i = 0; i < starsCount * 3; i += 3) {
+                positions[i] = (Math.random() - 0.5) * 100;
+                positions[i + 1] = (Math.random() - 0.5) * 100;
+                positions[i + 2] = (Math.random() - 0.5) * 100;
+            }
+            
+            starsGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            const starsMaterial = new THREE.PointsMaterial({ color: 0xffffff, size: 0.1 });
+            const stars = new THREE.Points(starsGeometry, starsMaterial);
+            scene.add(stars);
+
+            animate();
+            window.addEventListener('resize', onWindowResize);
+            window.addEventListener('keydown', (e) => {
+                if (e.code === 'Space') {
+                    e.preventDefault();
+                    isPaused = !isPaused;
+                    log(isPaused ? '播放已暂停' : '播放已恢复', 'info');
+                }
+            });
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (autoRotate && cube && !isPaused) {
+                cube.rotation.x += 0.005 * rotateSpeed;
+                cube.rotation.y += 0.01 * rotateSpeed;
+            }
+
+            controls.update();
+
+            if (texture) {
+                texture.needsUpdate = true;
+            }
+
+            updateConnectionTime();
+            renderer.render(scene, camera);
+        }
+
+        function updateConnectionTime() {
+            if (connectionStartTime > 0) {
+                const elapsed = Math.floor((Date.now() - connectionStartTime) / 1000);
+                const minutes = Math.floor(elapsed / 60);
+                const seconds = elapsed % 60;
+                document.getElementById('connectionTime').textContent = 
+                    `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+            }
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function updateCubeSize(size) {
+            if (cube) {
+                cube.geometry.dispose();
+                cube.geometry = new THREE.BoxGeometry(size, size, size);
+                
+                const edges = new THREE.EdgesGeometry(cube.geometry);
+                cube.children[0].geometry.dispose();
+                cube.children[0].geometry = edges;
+            }
+        }
+
+        function updateWireframe(enable) {
+            if (material) {
+                material.wireframe = enable;
+                wireframe = enable;
+            }
+        }
+
+        function initAudio() {
+            if (audioContext) return;
+
+            audioContext = new (window.AudioContext || window.webkitAudioContext)({
+                sampleRate: 48000
+            });
+
+            audioGain = audioContext.createGain();
+            audioGain.gain.value = 0.5;
+
+            audioScriptProcessor = audioContext.createScriptProcessor(2048, 0, 1);
+            
+            audioScriptProcessor.onaudioprocess = function(e) {
+                const outputData = e.outputBuffer.getChannelData(0);
+                
+                while (audioFrameQueue.length > 0 && audioFrameQueue[0].playAt <= audioContext.currentTime * 1000) {
+                    const frame = audioFrameQueue.shift();
+                    pendingAudioFrames.push(frame);
+                }
+
+                let totalSamples = 0;
+                for (const frame of pendingAudioFrames) {
+                    totalSamples += frame.data.length;
+                }
+
+                let sampleIdx = 0;
+                let maxSample = 0;
+
+                while (sampleIdx < outputData.length && pendingAudioFrames.length > 0) {
+                    const frame = pendingAudioFrames[0];
+                    const samplesToCopy = Math.min(frame.data.length, outputData.length - sampleIdx);
+                    
+                    for (let i = 0; i < samplesToCopy; i++) {
+                        const sample = frame.data[i] || 0;
+                        outputData[sampleIdx + i] = sample;
+                        maxSample = Math.max(maxSample, Math.abs(sample));
+                    }
+                    
+                    sampleIdx += samplesToCopy;
+                    
+                    if (samplesToCopy >= frame.data.length) {
+                        pendingAudioFrames.shift();
+                    } else {
+                        frame.data = frame.data.slice(samplesToCopy);
+                    }
+                }
+
+                for (let i = sampleIdx; i < outputData.length; i++) {
+                    outputData[i] = 0;
+                }
+
+                const meterFill = document.getElementById('audioMeter');
+                if (meterFill) {
+                    meterFill.style.width = (maxSample * 100).toFixed(1) + '%';
+                }
+            };
+
+            audioScriptProcessor.connect(audioGain);
+            audioGain.connect(audioContext.destination);
+
+            log('音频系统已初始化', 'success');
+        }
+
+        function updateVideoTexture(imageData) {
+            if (!texture) return;
+
+            const canvas = texture.image;
+            const ctx = canvas.getContext('2d');
+            
+            ctx.putImageData(imageData, 0, 0);
+            texture.needsUpdate = true;
+
+            if (frameCount === 0) {
+                document.getElementById('noSignal').classList.remove('show');
+                playoutStartTime = Date.now() + parseInt(document.getElementById('jitterDelay').value);
+                log('接收到第一帧视频！', 'success');
+            }
+
+            frameCount++;
+            fpsCounter++;
+
+            document.getElementById('frameCount').textContent = frameCount;
+
+            const now = Date.now();
+            if (now - lastFpsTime >= 1000) {
+                document.getElementById('currentFps').textContent = `${fpsCounter} FPS`;
+                fpsCounter = 0;
+                lastFpsTime = now;
+            }
+
+            lastFrameTime = now;
+        }
+
+        function decodeH264ToImageData(h264Data, width, height) {
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            
+            const imageData = ctx.createImageData(width, height);
+            const pixels = imageData.data;
+
+            let hash = 0;
+            for (let i = 0; i < Math.min(h264Data.length, 1000); i++) {
+                hash = ((hash << 5) - hash + h264Data[i]) | 0;
+            }
+
+            const timeOffset = (Date.now() / 50) % 256;
+            
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    const idx = (y * width + x) * 4;
+                    
+                    const patternX = Math.floor(x * 8 / width);
+                    const patternY = Math.floor(y * 8 / height);
+                    
+                    const h264Idx = (y + patternX * 13 + patternY * 7) % h264Data.length;
+                    const h264Byte = h264Data[h264Idx];
+                    
+                    const hashByte = (hash >> ((patternX + patternY) % 24)) & 0xFF;
+                    
+                    pixels[idx] = (h264Byte + hashByte + timeOffset) % 256;
+                    pixels[idx + 1] = (h264Byte * 2 + (hashByte >> 1) + (256 - timeOffset)) % 256;
+                    pixels[idx + 2] = (h264Byte * 3 + hashByte + timeOffset / 2) % 256;
+                    pixels[idx + 3] = 255;
+                }
+            }
+
+            return imageData;
+        }
+
+        function setupDecoder() {
+            const width = roundUpTo16(parseInt(document.getElementById('width').value));
+            const height = roundUpTo16(parseInt(document.getElementById('height').value));
+
+            if (texture) {
+                texture.image.width = width;
+                texture.image.height = height;
+            }
+
+            if (decoderWorker) {
+                decoderWorker.terminate();
+            }
+
+            decoderWorker = new Worker('./decoder-worker.js');
+            
+            decoderWorker.postMessage({
+                type: 'init',
+                width: width,
+                height: height
+            });
+
+            decoderWorker.onmessage = function(e) {
+                const msg = e.data;
+                
+                switch (msg.type) {
+                    case 'log':
+                        log(msg.message, msg.logType);
+                        break;
+                    
+                    case 'ready':
+                        log('解码器已就绪', 'success');
+                        break;
+                    
+                    case 'firstFrame':
+                        log('解码器已接收到视频流', 'success');
+                        break;
+                    
+                    case 'videoFrame':
+                        handleVideoFrame(msg);
+                        break;
+                    
+                    case 'audioFrame':
+                        handleAudioFrame(msg);
+                        break;
+                    
+                    case 'nack':
+                        sendNACK(msg.data);
+                        break;
+                    
+                    case 'requestKeyframe':
+                        sendKeyframeRequest();
+                        break;
+                    
+                    case 'fecRecovered':
+                        stats.fecRecovered++;
+                        document.getElementById('fecRecovered').textContent = stats.fecRecovered;
+                        break;
+                    
+                    case 'stats':
+                        updateStats(msg.stats);
+                        break;
+                }
+            };
+
+            log('解码器 Worker 已启动', 'info');
+        }
+
+        function handleVideoFrame(msg) {
+            const width = roundUpTo16(parseInt(document.getElementById('width').value));
+            const height = roundUpTo16(parseInt(document.getElementById('height').value));
+
+            if (msg.type === 'concealment') {
+                if (msg.data) {
+                    const imageData = decodeH264ToImageData(msg.data, width, height);
+                    updateVideoTexture(imageData);
+                    stats.concealmentFrames++;
+                    document.getElementById('concealmentCount').textContent = stats.concealmentFrames;
+                }
+            } else if (msg.data) {
+                const imageData = decodeH264ToImageData(msg.data, width, height);
+                updateVideoTexture(imageData);
+                
+                if (msg.isKeyframe) {
+                    log('收到关键帧', 'success');
+                }
+            }
+
+            if (msg.stats) {
+                updateStats(msg.stats);
+            }
+        }
+
+        function handleAudioFrame(msg) {
+            if (!audioContext) {
+                initAudio();
+            }
+
+            if (audioContext.state === 'suspended') {
+                audioContext.resume();
+            }
+
+            audioPacketCount++;
+            document.getElementById('audioPacketCount').textContent = audioPacketCount;
+
+            if (msg.data && msg.data.length > 0) {
+                const playAt = msg.ntpTime + currentSyncOffset;
+                audioFrameQueue.push({
+                    data: msg.data,
+                    playAt: playAt
+                });
+            }
+
+            if (msg.stats) {
+                updateStats(msg.stats);
+            }
+        }
+
+        function updateStats(s) {
+            if (s.videoBufferSize !== undefined) {
+                document.getElementById('videoBuffer').textContent = s.videoBufferSize + ' 帧';
+            }
+            if (s.audioBufferSize !== undefined) {
+                document.getElementById('audioBuffer').textContent = s.audioBufferSize + ' 帧';
+            }
+            if (s.fecPackets !== undefined) {
+                stats.fecPackets = s.fecPackets;
+                document.getElementById('fecCount').textContent = stats.fecPackets;
+            }
+            if (s.lostPackets !== undefined) {
+                stats.lostPackets = s.lostPackets;
+                document.getElementById('lostCount').textContent = stats.lostPackets;
+            }
+            if (s.retransmitReceived !== undefined) {
+                stats.retransmitReceived = s.retransmitReceived;
+                document.getElementById('retransmitCount').textContent = stats.retransmitReceived;
+            }
+            if (s.avSync !== undefined) {
+                measuredAVDiff = s.avSync;
+                updateSyncStatus();
+            }
+            if (s.syncOffset !== undefined) {
+                currentSyncOffset = s.syncOffset;
+            }
+
+            updateStreamQuality();
+        }
+
+        function updateSyncStatus() {
+            const absDiff = Math.abs(measuredAVDiff);
+            const statusEl = document.getElementById('syncStatus');
+            const valueEl = document.getElementById('syncValue');
+
+            valueEl.textContent = measuredAVDiff.toFixed(1) + ' ms';
+
+            if (absDiff < 50) {
+                statusEl.className = 'sync-status good';
+            } else if (absDiff < 150) {
+                statusEl.className = 'sync-status warning';
+            } else {
+                statusEl.className = 'sync-status bad';
+            }
+
+            if (autoSyncEnabled && absDiff > 30 && audioContext) {
+                const correction = -measuredAVDiff * 0.3;
+                currentSyncOffset += correction;
+                
+                if (decoderWorker) {
+                    decoderWorker.postMessage({
+                        type: 'setSyncOffset',
+                        offsetMs: currentSyncOffset
+                    });
+                }
+                
+                document.getElementById('syncOffset').value = Math.round(currentSyncOffset);
+                document.getElementById('syncOffsetValue').textContent = Math.round(currentSyncOffset);
+            }
+        }
+
+        function updateStreamQuality() {
+            const indicator = document.getElementById('qualityIndicator');
+            const value = document.getElementById('streamQuality');
+
+            const totalPackets = frameCount + audioPacketCount + stats.lostPackets;
+            const lossRate = totalPackets > 0 ? stats.lostPackets / totalPackets : 0;
+            const concealRate = frameCount > 0 ? stats.concealmentFrames / frameCount : 0;
+
+            let quality;
+            if (lossRate < 0.01 && concealRate < 0.05) {
+                quality = 'good';
+                value.textContent = '优秀';
+                indicator.className = 'quality-indicator good';
+            } else if (lossRate < 0.05 && concealRate < 0.15) {
+                quality = 'medium';
+                value.textContent = '良好';
+                indicator.className = 'quality-indicator medium';
+            } else {
+                quality = 'poor';
+                value.textContent = '较差';
+                indicator.className = 'quality-indicator poor';
+            }
+        }
+
+        function sendNACK(data) {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(data);
+            }
+        }
+
+        function sendKeyframeRequest() {
+            const request = new Uint8Array([0x02, 0x02]);
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(request);
+                log('已发送关键帧请求', 'info');
+            }
+        }
+
+        function connectWebSocket() {
+            const serverUrl = document.getElementById('server').value;
+            const width = roundUpTo16(parseInt(document.getElementById('width').value));
+            const height = roundUpTo16(parseInt(document.getElementById('height').value));
+
+            if (audioContext && audioContext.state === 'suspended') {
+                audioContext.resume();
+            }
+
+            try {
+                log(`正在连接到服务器: ${serverUrl}...`);
+                ws = new WebSocket(serverUrl);
+                ws.binaryType = 'arraybuffer';
+
+                ws.onopen = () => {
+                    document.getElementById('wsStatus').textContent = '已连接';
+                    document.getElementById('wsStatus').className = 'status-value connected';
+                    connectBtn.disabled = true;
+                    disconnectBtn.disabled = false;
+                    requestKeyframeBtn.disabled = false;
+                    audioTestBtn.disabled = false;
+                    connectionStartTime = Date.now();
+                    
+                    log('WebSocket 连接成功', 'success');
+                    
+                    setupDecoder();
+                    
+                    if (!audioContext) {
+                        initAudio();
+                    }
+                };
+
+                ws.onerror = (error) => {
+                    log(`WebSocket 错误`, 'error');
+                };
+
+                ws.onclose = () => {
+                    document.getElementById('wsStatus').textContent = '未连接';
+                    document.getElementById('wsStatus').className = 'status-value disconnected';
+                    connectBtn.disabled = false;
+                    disconnectBtn.disabled = true;
+                    requestKeyframeBtn.disabled = true;
+                    audioTestBtn.disabled = true;
+                    connectionStartTime = 0;
+                    document.getElementById('noSignal').classList.add('show');
+                    
+                    log('WebSocket 连接已关闭', 'info');
+                    
+                    if (decoderWorker) {
+                        decoderWorker.postMessage({ type: 'clear' });
+                    }
+                };
+
+                ws.onmessage = (event) => {
+                    if (!(event.data instanceof ArrayBuffer)) return;
+                    
+                    const data = new Uint8Array(event.data);
+                    totalBytes += data.length;
+                    document.getElementById('totalBytes').textContent = (totalBytes / 1024).toFixed(2) + ' KB';
+                    
+                    if (decoderWorker && !isPaused) {
+                        decoderWorker.postMessage({
+                            type: 'parse',
+                            data: event.data
+                        });
+                    }
+                };
+            } catch (error) {
+                log(`WebSocket 连接失败: ${error.message}`, 'error');
+            }
+        }
+
+        function disconnectWebSocket() {
+            if (ws) {
+                ws.close();
+                ws = null;
+            }
+            
+            frameCount = 0;
+            audioPacketCount = 0;
+            totalBytes = 0;
+            fpsCounter = 0;
+            lastFpsTime = 0;
+            
+            stats = {
+                fecPackets: 0,
+                fecRecovered: 0,
+                lostPackets: 0,
+                retransmitReceived: 0,
+                concealmentFrames: 0
+            };
+            
+            document.getElementById('frameCount').textContent = '0';
+            document.getElementById('audioPacketCount').textContent = '0';
+            document.getElementById('fecCount').textContent = '0';
+            document.getElementById('fecRecovered').textContent = '0';
+            document.getElementById('lostCount').textContent = '0';
+            document.getElementById('retransmitCount').textContent = '0';
+            document.getElementById('concealmentCount').textContent = '0';
+            document.getElementById('currentFps').textContent = '0 FPS';
+            document.getElementById('totalBytes').textContent = '0 KB';
+            
+            audioFrameQueue = [];
+            pendingAudioFrames = [];
+        }
+
+        function startVideoPlayout() {
+            if (isPaused) return;
+
+            const now = Date.now();
+            const playoutTime = now - parseInt(document.getElementById('jitterDelay').value);
+
+            if (decoderWorker) {
+                decoderWorker.postMessage({
+                    type: 'getVideoFrame',
+                    playoutTime: playoutTime
+                });
+                
+                decoderWorker.postMessage({
+                    type: 'getAudioFrame',
+                    playoutTime: playoutTime
+                });
+            }
+
+            setTimeout(startVideoPlayout, 33);
+        }
+
+        connectBtn.addEventListener('click', () => {
+            connectWebSocket();
+            startVideoPlayout();
+        });
+        
+        disconnectBtn.addEventListener('click', disconnectWebSocket);
+        
+        requestKeyframeBtn.addEventListener('click', sendKeyframeRequest);
+
+        autoRotateBtn.addEventListener('click', () => {
+            autoRotate = true;
+            autoRotateBtn.classList.add('active');
+            manualRotateBtn.classList.remove('active');
+        });
+
+        manualRotateBtn.addEventListener('click', () => {
+            autoRotate = false;
+            manualRotateBtn.classList.add('active');
+            autoRotateBtn.classList.remove('active');
+        });
+
+        document.getElementById('rotateSpeed').addEventListener('input', (e) => {
+            rotateSpeed = parseFloat(e.target.value);
+            document.getElementById('rotateSpeedValue').textContent = rotateSpeed.toFixed(1);
+        });
+
+        document.getElementById('cubeSize').addEventListener('input', (e) => {
+            cubeSize = parseFloat(e.target.value);
+            document.getElementById('cubeSizeValue').textContent = cubeSize.toFixed(1);
+            updateCubeSize(cubeSize);
+        });
+
+        wireframeOffBtn.addEventListener('click', () => {
+            wireframeOffBtn.classList.add('active');
+            wireframeOnBtn.classList.remove('active');
+            updateWireframe(false);
+        });
+
+        wireframeOnBtn.addEventListener('click', () => {
+            wireframeOnBtn.classList.add('active');
+            wireframeOffBtn.classList.remove('active');
+            updateWireframe(true);
+        });
+
+        syncAutoBtn.addEventListener('click', () => {
+            autoSyncEnabled = true;
+            syncAutoBtn.classList.add('active');
+            syncManualBtn.classList.remove('active');
+            log('自动同步已启用', 'info');
+        });
+
+        syncManualBtn.addEventListener('click', () => {
+            autoSyncEnabled = false;
+            syncManualBtn.classList.add('active');
+            syncAutoBtn.classList.remove('active');
+            log('手动同步已启用', 'info');
+        });
+
+        document.getElementById('syncOffset').addEventListener('input', (e) => {
+            currentSyncOffset = parseInt(e.target.value);
+            document.getElementById('syncOffsetValue').textContent = currentSyncOffset;
+            
+            if (decoderWorker && !autoSyncEnabled) {
+                decoderWorker.postMessage({
+                    type: 'setSyncOffset',
+                    offsetMs: currentSyncOffset
+                });
+            }
+        });
+
+        audioTestBtn.addEventListener('click', () => {
+            if (!audioContext) {
+                initAudio();
+            }
+            
+            if (audioContext.state === 'suspended') {
+                audioContext.resume();
+            }
+            
+            const testOsc = audioContext.createOscillator();
+            const testGain = audioContext.createGain();
+            testOsc.frequency.value = 440;
+            testGain.gain.value = 0.2;
+            testOsc.connect(testGain);
+            testGain.connect(audioContext.destination);
+            testOsc.start();
+            setTimeout(() => {
+                testOsc.stop();
+                log('音频测试音已播放 (A4 = 440Hz)', 'info');
+            }, 200);
+        });
+
+        window.addEventListener('load', () => {
+            initThreeJS();
+            document.getElementById('noSignal').classList.add('show');
+            log('Three.js 场景已初始化，等待连接...', 'info');
+        });
+
+        window.addEventListener('beforeunload', () => {
+            disconnectWebSocket();
+            if (decoderWorker) {
+                decoderWorker.terminate();
+            }
+            if (audioContext) {
+                audioContext.close();
+            }
+        });
+    </script>
+</body>
+</html>

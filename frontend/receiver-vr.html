@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VR 多屏接收端 - WebXR + 4 路视频流</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #000;
+            color: #fff;
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        #canvas-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        .ui-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            z-index: 100;
+            pointer-events: none;
+        }
+
+        .ui-overlay > * {
+            pointer-events: auto;
+        }
+
+        .header {
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(10px);
+            padding: 10px 20px;
+            text-align: center;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        h1 {
+            font-size: 1.4em;
+            background: linear-gradient(45deg, #00d4ff, #7c3aed, #ff6b6b);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .controls-panel {
+            position: fixed;
+            top: 60px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(10px);
+            border-radius: 12px;
+            padding: 15px;
+            min-width: 280px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .status-panel {
+            position: fixed;
+            top: 60px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(10px);
+            border-radius: 12px;
+            padding: 15px;
+            min-width: 260px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        h3 {
+            margin-bottom: 12px;
+            color: #00d4ff;
+            font-size: 1em;
+        }
+
+        .stream-controls {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+            margin-bottom: 15px;
+        }
+
+        .stream-btn {
+            padding: 10px 8px;
+            font-size: 12px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s;
+            background: rgba(255, 255, 255, 0.1);
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .stream-btn:hover {
+            background: rgba(0, 212, 255, 0.2);
+            border-color: #00d4ff;
+        }
+
+        .stream-btn.active {
+            background: linear-gradient(45deg, #00d4ff, #7c3aed);
+            border-color: transparent;
+        }
+
+        .stream-btn.live {
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { box-shadow: 0 0 5px rgba(0, 212, 255, 0.5); }
+            50% { box-shadow: 0 0 15px rgba(0, 212, 255, 0.8); }
+        }
+
+        .input-group {
+            margin-bottom: 10px;
+        }
+
+        .input-group label {
+            display: block;
+            margin-bottom: 4px;
+            color: #aaa;
+            font-size: 12px;
+        }
+
+        .input-group input {
+            width: 100%;
+            padding: 6px 10px;
+            border-radius: 4px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            background: rgba(255, 255, 255, 0.1);
+            color: #fff;
+            font-size: 13px;
+        }
+
+        button {
+            width: 100%;
+            padding: 10px;
+            font-size: 13px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-weight: 600;
+            margin-bottom: 8px;
+        }
+
+        .btn-primary {
+            background: linear-gradient(45deg, #00d4ff, #7c3aed);
+            color: white;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(0, 212, 255, 0.3);
+        }
+
+        .btn-primary:disabled {
+            background: #555;
+            cursor: not-allowed;
+        }
+
+        .btn-vr {
+            background: linear-gradient(45deg, #7c3aed, #a855f7);
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .btn-danger {
+            background: linear-gradient(45deg, #ff6b6b, #ee5a5a);
+            color: white;
+        }
+
+        .status-item {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 6px;
+            padding: 4px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            font-size: 12px;
+        }
+
+        .status-label {
+            color: #aaa;
+        }
+
+        .status-value {
+            font-weight: 600;
+            color: #00d4ff;
+        }
+
+        .status-value.connected {
+            color: #2ed573;
+        }
+
+        .status-value.disconnected {
+            color: #ff6b6b;
+        }
+
+        .stream-status {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 10px;
+        }
+
+        .stream-indicator {
+            width: 40px;
+            height: 30px;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: bold;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .stream-indicator.active {
+            background: rgba(46, 213, 115, 0.3);
+            border-color: #2ed573;
+            color: #2ed573;
+        }
+
+        .stream-indicator.live {
+            animation: streamPulse 1s infinite;
+        }
+
+        @keyframes streamPulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        #log {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 6px;
+            padding: 8px;
+            max-height: 80px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 10px;
+            margin-top: 10px;
+        }
+
+        .log-entry {
+            margin-bottom: 2px;
+        }
+
+        .log-entry.info { color: #74b9ff; }
+        .log-entry.success { color: #55efc4; }
+        .log-entry.error { color: #ff7675; }
+
+        .xr-status {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.8);
+            padding: 10px 20px;
+            border-radius: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            font-size: 12px;
+            color: #aaa;
+        }
+
+        .help-text {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(10px);
+            border-radius: 12px;
+            padding: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            max-width: 220px;
+            font-size: 11px;
+            color: #aaa;
+        }
+
+        .help-text strong {
+            color: #00d4ff;
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+
+    <div class="ui-overlay">
+        <div class="header">
+            <h1>🎮 VR 多屏视频接收端 (WebXR)</h1>
+        </div>
+
+        <div class="controls-panel">
+            <h3>📡 连接控制</h3>
+            
+            <div class="input-group">
+                <label for="server">服务器地址</label>
+                <input type="text" id="server" value="ws://localhost:8080/ws/receive">
+            </div>
+
+            <div class="stream-status" id="streamStatus">
+                <div class="stream-indicator" id="stream1Ind">1</div>
+                <div class="stream-indicator" id="stream2Ind">2</div>
+                <div class="stream-indicator" id="stream3Ind">3</div>
+                <div class="stream-indicator" id="stream4Ind">4</div>
+            </div>
+
+            <h3 style="margin-top: 10px;">🎬 流订阅</h3>
+            <div class="stream-controls">
+                <button class="stream-btn" id="stream1Btn" onclick="toggleStream(1)">📺 流 1</button>
+                <button class="stream-btn" id="stream2Btn" onclick="toggleStream(2)">📺 流 2</button>
+                <button class="stream-btn" id="stream3Btn" onclick="toggleStream(3)">📺 流 3</button>
+                <button class="stream-btn" id="stream4Btn" onclick="toggleStream(4)">📺 流 4</button>
+            </div>
+
+            <button id="connectBtn" class="btn-primary">连接服务器</button>
+            <button id="disconnectBtn" class="btn-danger" disabled>断开连接</button>
+            <button id="enterVRBtn" class="btn-vr" disabled>🥽 进入 VR</button>
+        </div>
+
+        <div class="status-panel">
+            <h3>📊 状态信息</h3>
+            
+            <div class="status-item">
+                <span class="status-label">WebSocket</span>
+                <span class="status-value disconnected" id="wsStatus">未连接</span>
+            </div>
+
+            <div class="status-item">
+                <span class="status-label">WebXR</span>
+                <span class="status-value" id="xrStatus">未进入</span>
+            </div>
+
+            <div class="status-item">
+                <span class="status-label">已订阅流</span>
+                <span class="status-value" id="subscribedCount">0</span>
+            </div>
+
+            <div class="status-item">
+                <span class="status-label">总帧数</span>
+                <span class="status-value" id="totalFrames">0</span>
+            </div>
+
+            <div class="status-item">
+                <span class="status-label">FEC 恢复</span>
+                <span class="status-value" id="fecRecovered">0</span>
+            </div>
+
+            <div class="status-item">
+                <span class="status-label">丢包数</span>
+                <span class="status-value" id="lostCount">0</span>
+            </div>
+
+            <div id="log"></div>
+        </div>
+    </div>
+
+    <div class="xr-status" id="xrStatusText">
+        非 VR 模式 - 点击 "进入 VR" 按钮开始沉浸式体验
+    </div>
+
+    <div class="help-text">
+        <strong>💡 操作提示:</strong><br>
+        • 鼠标拖拽: 旋转视角<br>
+        • 滚轮: 缩放<br>
+        • 点击流按钮: 订阅/取消订阅<br>
+        • 佩戴 VR 设备: 头部追踪控制
+    </div>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { VRButton } from 'three/addons/webxr/VRButton.js';
+
+        let scene, camera, renderer, controls;
+        let videoScreens = {};
+        let videoTextures = {};
+        let subscribedStreams = new Set();
+        
+        let ws = null;
+        let decoderWorker = null;
+        
+        let totalFrames = 0;
+        let fecRecovered = 0;
+        let lostPackets = 0;
+        
+        const SCREEN_CONFIGS = {
+            1: { position: [0, 2, -5], rotation: [0, 0, 0], color: '#ff6b6b', label: '流 1' },
+            2: { position: [4, 1.5, -3], rotation: [0, -0.3, 0], color: '#4ecdc4', label: '流 2' },
+            3: { position: [-4, 1.5, -3], rotation: [0, 0.3, 0], color: '#45b7d1', label: '流 3' },
+            4: { position: [0, -1, -5], rotation: [0.1, 0, 0], color: '#a855f7', label: '流 4' }
+        };
+
+        function log(message, type = 'info') {
+            const time = new Date().toLocaleTimeString();
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            entry.textContent = `[${time}] ${message}`;
+            document.getElementById('log').appendChild(entry);
+            document.getElementById('log').scrollTop = document.getElementById('log').scrollHeight;
+            
+            while (document.getElementById('log').children.length > 30) {
+                document.getElementById('log').removeChild(document.getElementById('log').firstChild);
+            }
+        }
+
+        function initThreeJS() {
+            const container = document.getElementById('canvas-container');
+            
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0a0a1a);
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 1.6, 0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.xr.enabled = true;
+            container.appendChild(renderer.domElement);
+
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.target.set(0, 1.5, -3);
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+            scene.add(ambientLight);
+
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(5, 5, 5);
+            scene.add(directionalLight);
+
+            const floorGeometry = new THREE.PlaneGeometry(20, 20);
+            const floorMaterial = new THREE.MeshStandardMaterial({
+                color: 0x1a1a2e,
+                metalness: 0.3,
+                roughness: 0.8
+            });
+            const floor = new THREE.Mesh(floorGeometry, floorMaterial);
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.y = 0;
+            scene.add(floor);
+
+            const gridHelper = new THREE.GridHelper(20, 20, 0x444444, 0x333333);
+            gridHelper.position.y = 0.01;
+            scene.add(gridHelper);
+
+            createVideoScreens();
+            createStarfield();
+
+            document.body.appendChild(VRButton.createButton(renderer));
+
+            renderer.xr.addEventListener('sessionstart', () => {
+                document.getElementById('xrStatus').textContent = '已进入';
+                document.getElementById('xrStatus').className = 'status-value connected';
+                document.getElementById('xrStatusText').textContent = 'VR 模式 - 头部追踪已启用';
+                log('进入 VR 模式', 'success');
+            });
+
+            renderer.xr.addEventListener('sessionend', () => {
+                document.getElementById('xrStatus').textContent = '未进入';
+                document.getElementById('xrStatus').className = 'status-value';
+                document.getElementById('xrStatusText').textContent = '非 VR 模式 - 点击 "进入 VR" 按钮开始沉浸式体验';
+                log('退出 VR 模式', 'info');
+            });
+
+            checkXRSupport();
+            animate();
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function checkXRSupport() {
+            if (navigator.xr) {
+                navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
+                    if (supported) {
+                        document.getElementById('enterVRBtn').disabled = false;
+                        log('WebXR VR 已支持', 'success');
+                    } else {
+                        log('WebXR VR 不支持，请使用 VR 设备或兼容浏览器', 'warning');
+                    }
+                });
+            } else {
+                log('WebXR 不可用，请使用 Chrome 或 Edge 浏览器', 'warning');
+            }
+        }
+
+        function createVideoScreens() {
+            for (const [streamId, config] of Object.entries(SCREEN_CONFIGS)) {
+                const canvas = document.createElement('canvas');
+                canvas.width = 640;
+                canvas.height = 360;
+                const ctx = canvas.getContext('2d');
+                drawPlaceholder(ctx, config.label, config.color);
+
+                const texture = new THREE.CanvasTexture(canvas);
+                texture.needsUpdate = true;
+                videoTextures[streamId] = { texture, canvas, ctx };
+
+                const screenGroup = new THREE.Group();
+                
+                const aspect = 16 / 9;
+                const screenWidth = 3;
+                const screenHeight = screenWidth / aspect;
+                
+                const screenGeometry = new THREE.PlaneGeometry(screenWidth, screenHeight);
+                const screenMaterial = new THREE.MeshStandardMaterial({
+                    map: texture,
+                    emissive: 0xffffff,
+                    emissiveIntensity: 0.3,
+                    side: THREE.DoubleSide
+                });
+                const screen = new THREE.Mesh(screenGeometry, screenMaterial);
+                screenGroup.add(screen);
+
+                const frameGeometry = new THREE.BoxGeometry(screenWidth + 0.1, screenHeight + 0.1, 0.1);
+                const frameMaterial = new THREE.MeshStandardMaterial({
+                    color: config.color,
+                    metalness: 0.5,
+                    roughness: 0.3,
+                    emissive: config.color,
+                    emissiveIntensity: 0.2
+                });
+                const frame = new THREE.Mesh(frameGeometry, frameMaterial);
+                frame.position.z = -0.05;
+                screenGroup.add(frame);
+
+                const labelCanvas = document.createElement('canvas');
+                labelCanvas.width = 256;
+                labelCanvas.height = 64;
+                const labelCtx = labelCanvas.getContext('2d');
+                labelCtx.fillStyle = config.color;
+                labelCtx.font = 'bold 32px Arial';
+                labelCtx.textAlign = 'center';
+                labelCtx.textBaseline = 'middle';
+                labelCtx.fillText(config.label, 128, 32);
+                
+                const labelTexture = new THREE.CanvasTexture(labelCanvas);
+                const labelGeometry = new THREE.PlaneGeometry(1, 0.25);
+                const labelMaterial = new THREE.MeshBasicMaterial({
+                    map: labelTexture,
+                    transparent: true
+                });
+                const label = new THREE.Mesh(labelGeometry, labelMaterial);
+                label.position.y = screenHeight / 2 + 0.3;
+                screenGroup.add(label);
+
+                screenGroup.position.set(...config.position);
+                screenGroup.rotation.set(...config.rotation);
+                
+                scene.add(screenGroup);
+                videoScreens[streamId] = screenGroup;
+            }
+        }
+
+        function drawPlaceholder(ctx, label, color) {
+            ctx.fillStyle = '#0a0a1a';
+            ctx.fillRect(0, 0, 640, 360);
+            
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 4;
+            ctx.strokeRect(10, 10, 620, 340);
+            
+            ctx.fillStyle = color;
+            ctx.font = 'bold 48px Arial';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(`📺 ${label}`, 320, 160);
+            
+            ctx.font = '24px Arial';
+            ctx.fillStyle = '#888';
+            ctx.fillText('等待视频信号...', 320, 220);
+        }
+
+        function createStarfield() {
+            const starsGeometry = new THREE.BufferGeometry();
+            const starsCount = 5000;
+            const positions = new Float32Array(starsCount * 3);
+            
+            for (let i = 0; i < starsCount * 3; i += 3) {
+                positions[i] = (Math.random() - 0.5) * 200;
+                positions[i + 1] = (Math.random() - 0.5) * 200;
+                positions[i + 2] = (Math.random() - 0.5) * 200;
+            }
+            
+            starsGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            const starsMaterial = new THREE.PointsMaterial({ color: 0xffffff, size: 0.5 });
+            const stars = new THREE.Points(starsGeometry, starsMaterial);
+            scene.add(stars);
+        }
+
+        function updateVideoTexture(streamId, h264Data) {
+            const tex = videoTextures[streamId];
+            if (!tex) return;
+
+            const { canvas, ctx } = tex;
+            const width = canvas.width;
+            const height = canvas.height;
+
+            const imageData = ctx.createImageData(width, height);
+            const pixels = imageData.data;
+
+            let hash = 0;
+            for (let i = 0; i < Math.min(h264Data.length, 500); i++) {
+                hash = ((hash << 5) - hash + h264Data[i]) | 0;
+            }
+
+            const timeOffset = (Date.now() / 30) % 256;
+            const config = SCREEN_CONFIGS[streamId];
+            
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    const idx = (y * width + x) * 4;
+                    const patternX = Math.floor(x * 8 / width);
+                    const patternY = Math.floor(y * 8 / height);
+                    const h264Idx = (y + patternX * 13 + patternY * 7) % h264Data.length;
+                    const h264Byte = h264Data[h264Idx];
+                    const hashByte = (hash >> ((patternX + patternY) % 24)) & 0xFF;
+                    
+                    pixels[idx] = (h264Byte + hashByte + timeOffset) % 256;
+                    pixels[idx + 1] = (h264Byte * 2 + (hashByte >> 1) + (256 - timeOffset)) % 256;
+                    pixels[idx + 2] = (h264Byte * 3 + hashByte + timeOffset / 2) % 256;
+                    pixels[idx + 3] = 255;
+                }
+            }
+
+            ctx.putImageData(imageData, 0, 0);
+            tex.texture.needsUpdate = true;
+            totalFrames++;
+            document.getElementById('totalFrames').textContent = totalFrames;
+        }
+
+        function animate() {
+            renderer.setAnimationLoop(() => {
+                controls.update();
+                renderer.render(scene, camera);
+            });
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function setupDecoder() {
+            if (decoderWorker) {
+                decoderWorker.terminate();
+            }
+
+            decoderWorker = new Worker('./decoder-worker-multi.js');
+            
+            decoderWorker.onmessage = function(e) {
+                const msg = e.data;
+                
+                switch (msg.type) {
+                    case 'log':
+                        log(msg.message, msg.logType);
+                        break;
+                    
+                    case 'ready':
+                        log('多路解码器已就绪', 'success');
+                        break;
+                    
+                    case 'videoFrame':
+                    case 'concealment':
+                        if (msg.streamId && subscribedStreams.has(msg.streamId)) {
+                            updateVideoTexture(msg.streamId, msg.data);
+                        }
+                        break;
+                    
+                    case 'fecRecovered':
+                        fecRecovered++;
+                        document.getElementById('fecRecovered').textContent = fecRecovered;
+                        break;
+                    
+                    case 'nack':
+                        sendMessage(msg.data);
+                        break;
+                    
+                    case 'requestKeyframe':
+                        sendMessage(msg.data);
+                        break;
+                    
+                    case 'subscribe':
+                        sendMessage(msg.data);
+                        break;
+                }
+            };
+
+            log('多路解码器 Worker 已启动', 'info');
+        }
+
+        function sendMessage(data) {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(data);
+            }
+        }
+
+        function toggleStream(streamId) {
+            const btn = document.getElementById(`stream${streamId}Btn`);
+            
+            if (subscribedStreams.has(streamId)) {
+                subscribedStreams.delete(streamId);
+                btn.classList.remove('active', 'live');
+                
+                if (decoderWorker) {
+                    decoderWorker.postMessage({ type: 'subscribe', streamId, action: 0 });
+                }
+                
+                log(`取消订阅流 ${streamId}`, 'info');
+            } else {
+                subscribedStreams.add(streamId);
+                btn.classList.add('active');
+                
+                if (decoderWorker) {
+                    decoderWorker.postMessage({ type: 'subscribe', streamId, action: 1 });
+                }
+                
+                if (ws) {
+                    const subData = new Uint8Array([0x03, 0x01, streamId, 1]);
+                    ws.send(subData);
+                    
+                    const keyframeReq = new Uint8Array([0x02, 0x02, streamId]);
+                    ws.send(keyframeReq);
+                }
+                
+                log(`订阅流 ${streamId}`, 'success');
+            }
+            
+            updateStreamIndicators();
+            document.getElementById('subscribedCount').textContent = subscribedStreams.size;
+        }
+
+        function updateStreamIndicators() {
+            for (let i = 1; i <= 4; i++) {
+                const ind = document.getElementById(`stream${i}Ind`);
+                const btn = document.getElementById(`stream${i}Btn`);
+                
+                if (subscribedStreams.has(i)) {
+                    ind.classList.add('active', 'live');
+                    btn.classList.add('live');
+                } else {
+                    ind.classList.remove('active', 'live');
+                    btn.classList.remove('live');
+                }
+            }
+        }
+
+        function connectWebSocket() {
+            const serverUrl = document.getElementById('server').value;
+            
+            try {
+                log(`正在连接到服务器: ${serverUrl}...`);
+                ws = new WebSocket(serverUrl);
+                ws.binaryType = 'arraybuffer';
+
+                ws.onopen = () => {
+                    document.getElementById('wsStatus').textContent = '已连接';
+                    document.getElementById('wsStatus').className = 'status-value connected';
+                    document.getElementById('connectBtn').disabled = true;
+                    document.getElementById('disconnectBtn').disabled = false;
+                    document.getElementById('enterVRBtn').disabled = false;
+                    log('WebSocket 连接成功', 'success');
+                    setupDecoder();
+                };
+
+                ws.onerror = () => {
+                    log('WebSocket 错误', 'error');
+                };
+
+                ws.onclose = () => {
+                    document.getElementById('wsStatus').textContent = '未连接';
+                    document.getElementById('wsStatus').className = 'status-value disconnected';
+                    document.getElementById('connectBtn').disabled = false;
+                    document.getElementById('disconnectBtn').disabled = true;
+                    log('WebSocket 连接已关闭', 'info');
+                };
+
+                ws.onmessage = (event) => {
+                    if (!(event.data instanceof ArrayBuffer)) return;
+                    
+                    if (decoderWorker) {
+                        decoderWorker.postMessage({
+                            type: 'parse',
+                            data: event.data
+                        });
+                    }
+                };
+            } catch (error) {
+                log(`WebSocket 连接失败: ${error.message}`, 'error');
+            }
+        }
+
+        function disconnectWebSocket() {
+            if (ws) {
+                ws.close();
+                ws = null;
+            }
+            subscribedStreams.clear();
+            updateStreamIndicators();
+            document.getElementById('subscribedCount').textContent = '0';
+        }
+
+        function startFramePlayout() {
+            const playoutTime = Date.now() - 150;
+            
+            for (const streamId of subscribedStreams) {
+                if (decoderWorker) {
+                    decoderWorker.postMessage({
+                        type: 'getVideoFrame',
+                        streamId,
+                        playoutTime
+                    });
+                }
+            }
+            
+            setTimeout(startFramePlayout, 33);
+        }
+
+        document.getElementById('connectBtn').addEventListener('click', () => {
+            connectWebSocket();
+            startFramePlayout();
+        });
+        
+        document.getElementById('disconnectBtn').addEventListener('click', disconnectWebSocket);
+        
+        document.getElementById('enterVRBtn').addEventListener('click', () => {
+            renderer.xr.getSession().then((session) => {
+                if (!session) {
+                    navigator.xr.requestSession('immersive-vr', {
+                        requiredFeatures: ['local-floor']
+                    });
+                }
+            });
+        });
+
+        window.addEventListener('load', () => {
+            initThreeJS();
+            log('Three.js 场景已初始化，等待连接...', 'info');
+        });
+
+        window.toggleStream = toggleStream;
+
+        window.addEventListener('beforeunload', () => {
+            disconnectWebSocket();
+            if (decoderWorker) {
+                decoderWorker.terminate();
+            }
+        });
+    </script>
+</body>
+</html>
